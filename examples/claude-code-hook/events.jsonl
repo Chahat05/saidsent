@@ -1,0 +1,1 @@
+{"event": "agent.message_delivered", "channel": "sms", "timestamp": "2026-12-18T15:00:05Z", "agentId": "agt", "data": {"messageId": "msg_1", "to": "+12125550100", "status": "delivered", "deliveredAt": "2026-12-18T15:00:04Z"}, "_webhook_id": "d_msg_1"}

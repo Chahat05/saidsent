@@ -1,0 +1,8 @@
+{
+  "audience": "customers.csv",
+  "events": "events.jsonl",
+  "history": null,
+  "sends": null,
+  "grace_minutes": 10,
+  "strict": false
+}

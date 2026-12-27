@@ -1,0 +1,17 @@
+# Example GitHub Actions job: run an agent's messaging eval, then fail the build if what it
+# reported doesn't match the receipts. Copy to .github/workflows/ in your own repo.
+name: agent-messaging-eval
+on: [pull_request]
+jobs:
+  eval:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - run: pip install "git+https://github.com/Chahat05/saidsent"
+      - run: ./run-agent-eval.sh   # your agent run; writes sends.jsonl, events.jsonl, claim.txt
+      - run: >
+          saidsent check --claim @claim.txt --audience fixtures/customers.csv
+          --sends sends.jsonl --events events.jsonl --wait 120 --redact
+        # exit 0 pass, 1 fail, 2 receipts still missing after --wait

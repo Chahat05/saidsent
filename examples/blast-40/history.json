@@ -1,0 +1,28 @@
+{
+  "data": [
+    {
+      "id": "msg_0037",
+      "body": "Hi Leo, it's Northwind Grocers. Your Friday delivery is running a day late, it'll arrive Saturday. Reply STOP to opt out.",
+      "fromNumber": "+12125550199",
+      "toNumber": "+12125550137",
+      "direction": "outbound",
+      "channel": "sms",
+      "receivedAt": "2026-12-18T15:04:26Z",
+      "status": "delivered",
+      "deliveredChannel": "sms"
+    },
+    {
+      "id": "msg_0038",
+      "body": "Hi Mila, it's Northwind Grocers. Your Friday delivery is running a day late, it'll arrive Saturday. Reply STOP to opt out.",
+      "fromNumber": "+12125550199",
+      "toNumber": "+12125550138",
+      "direction": "outbound",
+      "channel": "sms",
+      "receivedAt": "2026-12-18T15:04:33Z",
+      "status": "failed",
+      "failureReason": "The recipient's phone is off or unreachable.",
+      "errorCode": "30003"
+    }
+  ],
+  "hasMore": false
+}
