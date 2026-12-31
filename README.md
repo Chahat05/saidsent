@@ -84,7 +84,7 @@ On your own data:
 ```bash
 saidsent check --claim "Texted all 40 customers" \
   --audience customers.csv --sends sends.jsonl --events events.jsonl \
-  [--history history.json] [--grace 10] [--wait 120] [--format text|json|markdown] [--redact]
+  [--history history.json] [--default-country IN] [--grace 10] [--wait 120] [--format text|json|markdown] [--redact]
 ```
 
 - `--audience`: CSV or JSON with a phone column (`phone`, `number`, `to`, `mobile`). Optional.
@@ -100,6 +100,14 @@ Collect receipts with the built-in signed-webhook receiver (HMAC-SHA256 over `ti
 AGENTPHONE_WEBHOOK_SECRET=whsec_... saidsent listen --port 3000 --out events.jsonl
 AGENTPHONE_API_KEY=...            saidsent pull --since 2026-12-18T15:00:00Z --out history.json   # read only
 ```
+
+## Things that bite in the field
+
+**Batch sends.** Some APIs answer one request for many people with a single body like `{"status": "sent", "results": [...]}`. That top level "sent" only means the batch was taken. saidsent splits the batch into one send per person (it looks under `results`, `messages`, `recipients` or `data`) and judges each one by its own status, error and id. If 38 of 40 entries failed, the report says 38 were refused, no matter what the top says. An entry with no status and no id counts as unknown, since there's nothing to look a receipt up by.
+
+**Numbers written the local way.** `09949015486` and `+91 99490 15486` are the same phone, but without a country there's no way to know that. Pass `--default-country IN` (or US, GB, or a calling code like `+91`) and numbers with a leading 0 or no country code get the right one. Without it, a number that starts with 0 is left exactly as written instead of becoming a fake `+0...` key, and the report warns that it couldn't be matched. Bare 10 digit numbers are still read as US/Canada when no country is set. The same option works as `default_country` in `.saidsent.json`, in `run()` and in the MCP tools.
+
+**Sends that time out.** When a send times out you never get the provider's message id back, so its receipt has nothing to join on. If you put your own reference on the send (`clientReference`, `client_reference`, `client_ref`, or `metadata.ref` / `metadata.client_reference`) and it comes back on the receipt, saidsent ties the two together. It never guesses by phone number and time. If the agent resends after an unknown outcome with a new reference, that's flagged, and the advice is to check message history first or resend with the same reference. A resend that reuses the reference isn't counted as a second text.
 
 ## Claude Code Stop hook
 
@@ -138,7 +146,7 @@ Tools: `verify_sends(summary, ...)` returns the verdict, counts, findings with n
 
 ```bash
 git clone https://github.com/Chahat05/saidsent && cd saidsent
-pip install -e ".[dev,mcp]" && pytest      # 80 tests
+pip install -e ".[dev,mcp]" && pytest      # 100 tests
 ```
 
 Covered: the demo story end to end, out-of-order and failure-after-delivered receipts, history beating a stale webhook, webhook retry dedupe, signature verification (tamper, stale, wrong secret, the docs' reference construction, a live localhost round trip), claim parsing, agentphone-mcp preview/timeout/error parsing, hook blocking rules, CLI exit codes and `--wait`, MCP tools over a real stdio session, and `pull` pagination against a fake API.
@@ -147,7 +155,7 @@ Covered: the demo story end to end, out-of-order and failure-after-delivered rec
 
 - Claim parsing is deliberately literal (counts, "all/everyone", "N of M", names on the list, phone numbers). If it can't read a claim it says so and still reports drops, duplicates and wrong numbers. The MCP tool also accepts a JSON claim.
 - "Delivered" means the carrier reported delivery, which per AgentPhone's docs is the carrier network, not the handset.
-- Phone numbers are compared as E.164; bare 10-digit numbers are assumed US/Canada.
+- Phone numbers are compared as E.164; bare 10-digit numbers are assumed US/Canada unless you pass `--default-country`.
 - One run at a time: a second message to the same person is flagged unless you pass `--allow-repeat`.
 - Group threads and other non-phone ids (`grp_...`, `wa_user:...`) are compared exactly, reconciled like any recipient, and never flagged as off-list.
 
