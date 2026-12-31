@@ -52,6 +52,8 @@ def main(argv: list[str] | None = None) -> int:
     c.add_argument("--grace", type=float, default=None, help="minutes to wait for a receipt before calling it unconfirmed (default 10)")
     c.add_argument("--now", help="ISO time to evaluate at (default: now)")
     c.add_argument("--strict", action="store_true", help="fail on any recipient not delivered, even if the claim admits it")
+    c.add_argument("--default-country", metavar="CC",
+                   help="country for numbers written without a country code, like 09949015486 (US, IN, GB, or +91)")
     c.add_argument("--allow-repeat", action="store_true", help="don't flag more than one message per recipient")
     c.add_argument("--format", choices=["text", "json", "markdown"], default="text")
     c.add_argument("--out", help="also write the report (.md or .json)")
@@ -99,7 +101,8 @@ def main(argv: list[str] | None = None) -> int:
                 r = run(claim, audience=a.audience or cfg.get("audience"), sends=sends, events=events,
                         history=a.history or cfg.get("history"), now=a.now,
                         grace_minutes=a.grace if a.grace is not None else float(cfg.get("grace_minutes", 10)),
-                        strict=a.strict or bool(cfg.get("strict")), allow_repeat=a.allow_repeat)
+                        strict=a.strict or bool(cfg.get("strict")), allow_repeat=a.allow_repeat,
+                        default_country=a.default_country or cfg.get("default_country"))
                 if r.verdict != "UNPROVEN" or time.monotonic() >= deadline:
                     break
                 time.sleep(min(5, max(0.1, deadline - time.monotonic())))

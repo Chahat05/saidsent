@@ -48,7 +48,8 @@ def handle(payload: dict) -> dict | None:
     grace = float(cfg.get("grace_minutes", 10)) if has_receipts else 1e9
     r = run(text, audience=cfg.get("audience"), sends=sends, events=cfg.get("events"),
             history=cfg.get("history"), grace_minutes=grace,
-            strict=bool(cfg.get("strict", False)), previewed=previews)
+            strict=bool(cfg.get("strict", False)), previewed=previews,
+            default_country=cfg.get("default_country"))
     note = f" ({unreadable} send calls in the transcript could not be read)" if unreadable else ""
     if not has_receipts:
         note += " (no receipts configured, so this checks API responses only; add events to .saidsent.json)"

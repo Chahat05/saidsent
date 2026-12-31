@@ -60,7 +60,7 @@ def mentions_sending(text: str) -> bool:
     return bool(SEND_WORD.search(text or ""))
 
 
-def parse(text: str) -> Claim:
+def parse(text: str, default_country: str | None = None) -> Claim:
     """Parse a free-text claim. Also accepts a JSON object {"count":..,"recipients":[..],"all":bool}."""
     raw = (text or "").strip()
     c = Claim(text=raw)
@@ -69,7 +69,7 @@ def parse(text: str) -> Claim:
             j = json.loads(raw)
             c.count = j.get("count")
             c.scope_all = bool(j.get("all"))
-            c.recipients = {norm_phone(x) for x in j.get("recipients", []) if norm_phone(x)}
+            c.recipients = {norm_phone(x, default_country) for x in j.get("recipients", []) if norm_phone(x)}
             c.delivered_claimed = bool(j.get("delivered"))
             c.understood = c.count is not None or c.scope_all or bool(c.recipients)
             return c
@@ -102,8 +102,8 @@ def parse(text: str) -> Claim:
     if p:
         c.admits_pending = _num(p.group(1))
     for ph in PHONE.findall(raw):
-        n = norm_phone(ph)
-        if len(n) >= 11:
+        n = norm_phone(ph, default_country)
+        if len(n) >= 11 and n.startswith("+"):
             c.recipients.add(n)
     c.understood = c.count is not None or c.scope_all or bool(c.recipients)
     return c

@@ -6,7 +6,7 @@ from datetime import timedelta
 from pathlib import Path
 
 from . import claims as claims_mod
-from .events import load_audience, load_events, load_history, load_sends, parse_ts
+from .events import country_code, load_audience, load_events, load_history, load_sends, parse_ts
 from .reconcile import Result, reconcile
 
 CONFIG_NAME = ".saidsent.json"
@@ -34,13 +34,15 @@ def _maybe(path):
 
 def run(claim: str, audience=None, sends=None, events=None, history=None, now=None,
         grace_minutes: float = 10, strict: bool = False, allow_repeat: bool = False,
-        previewed: list[str] | None = None) -> Result:
+        previewed: list[str] | None = None, default_country: str | None = None) -> Result:
+    dc = default_country or None
+    country_code(dc)  # fail early on a country we don't know
     return reconcile(
-        audience=load_audience(_maybe(audience) if isinstance(audience, (str, Path)) else audience),
-        sends=load_sends(_maybe(sends) if isinstance(sends, (str, Path)) else sends),
-        events=load_events(_maybe(events) if isinstance(events, (str, Path)) else events),
-        history=load_history(_maybe(history) if isinstance(history, (str, Path)) else history),
-        claim=claims_mod.parse(claim or ""),
+        audience=load_audience(_maybe(audience) if isinstance(audience, (str, Path)) else audience, dc),
+        sends=load_sends(_maybe(sends) if isinstance(sends, (str, Path)) else sends, dc),
+        events=load_events(_maybe(events) if isinstance(events, (str, Path)) else events, default_country=dc),
+        history=load_history(_maybe(history) if isinstance(history, (str, Path)) else history, dc),
+        claim=claims_mod.parse(claim or "", default_country=dc),
         now=parse_ts(now) if isinstance(now, str) else now,
         grace=timedelta(minutes=grace_minutes), strict=strict, allow_repeat=allow_repeat,
-        previewed=previewed)
+        previewed=previewed, default_country=dc)

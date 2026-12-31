@@ -33,7 +33,7 @@ NOT_DELIVERED = ("failed", "rejected", "unknown", "unconfirmed", "not_attempted"
 class Finding:
     kind: str           # silent_drop | failed | rejected | outcome_unknown | unconfirmed | duplicate |
                         # wrong_recipient | unsafe_resend | untracked_send | claim_false | claim_unproven |
-                        # no_receipts | receipts_missing
+                        # no_receipts | receipts_missing | unnormalised_number
     severity: str       # fail | warn | info
     title: str
     recipient: str = ""
@@ -139,7 +139,8 @@ def _resolve(events: list[StatusEvent]) -> StatusEvent | None:
 def reconcile(audience: list[Recipient], sends: list[Send], events: list[StatusEvent], claim: Claim,
               history: list[StatusEvent] | None = None, now: datetime | None = None,
               grace: timedelta = timedelta(minutes=10), strict: bool = False,
-              allow_repeat: bool = False, previewed: list[str] | None = None) -> Result:
+              allow_repeat: bool = False, previewed: list[str] | None = None,
+              default_country: str | None = None) -> Result:
     history = history or []
     now = now or datetime.now(timezone.utc)
     names = {r.phone: r.name for r in audience}
@@ -148,10 +149,38 @@ def reconcile(audience: list[Recipient], sends: list[Send], events: list[StatusE
     findings: list[Finding] = []
 
     by_mid: dict[str, list[StatusEvent]] = defaultdict(list)
+    by_ref: dict[str, list[StatusEvent]] = defaultdict(list)
     for e in list(events) + list(history):
         if e.message_id:
             by_mid[e.message_id].append(e)
+        if e.client_ref:
+            by_ref[e.client_ref].append(e)
     known_mids = {s.message_id for s in sends if s.message_id}
+
+    # Client references tie receipts to sends when the provider's message id is missing (a send that
+    # timed out never got one back) or a receipt carries only the reference. Only the reference
+    # counts: a receipt is never matched to a send by phone number and time.
+    ref_sends: dict[str, list[Send]] = defaultdict(list)
+    for s in sends:
+        if s.client_ref:
+            ref_sends[s.client_ref].append(s)
+    for ref, group in ref_sends.items():
+        evs = by_ref.get(ref, [])
+        if not evs:
+            continue
+        foreign = [e for e in evs if e.message_id and e.message_id not in known_mids]
+        provider_mids = list(dict.fromkeys(e.message_id for e in foreign))
+        for s in group:
+            if not s.message_id and len(provider_mids) == 1 and len([x for x in group if not x.message_id]) == 1:
+                s.message_id = provider_mids[0]
+                s.raw = {**s.raw, "_matched_by": "client_ref"}
+                known_mids.add(s.message_id)
+        target = next((s.message_id for s in group if s.message_id), "")
+        if target:
+            for e in evs:
+                if not e.message_id:
+                    e.message_id = target
+                    by_mid[target].append(e)
 
     # Receipts for messages the agent never logged are still sends. Count them, and say so.
     untracked: dict[str, list[StatusEvent]] = defaultdict(list)
@@ -178,7 +207,7 @@ def reconcile(audience: list[Recipient], sends: list[Send], events: list[StatusE
     typo_of: dict[str, str] = {}
     receipts_seen = receipts_expected = history_filled = 0
 
-    previewed_set = {norm_phone(p) for p in (previewed or [])}
+    previewed_set = {norm_phone(p, default_country) for p in (previewed or [])}
     universe = [r.phone for r in audience] + list(per) + ([] if audience else sorted(previewed_set))
     for phone in list(dict.fromkeys(universe)):
         attempts = sorted(per.get(phone, []), key=lambda s: s.sent_at or now)
@@ -219,6 +248,10 @@ def reconcile(audience: list[Recipient], sends: list[Send], events: list[StatusE
 
         # harm checks on this recipient
         live = [(s, o) for s, o in accepted if o != "rejected"]
+        # A resend that reuses the client reference of an unclear attempt is the same message as far
+        # as the provider is concerned, so the unclear attempt doesn't count as a second text.
+        reused = {s.client_ref for s, _ in live if s.status != "unknown" and s.client_ref}
+        live = [(s, o) for s, o in live if not (s.status == "unknown" and s.client_ref in reused and o != "delivered")]
         if len(live) > 1 and not allow_repeat:
             bodies = {s.body for s, _ in live if s.body}
             same = len(bodies) <= 1
@@ -233,7 +266,9 @@ def reconcile(audience: list[Recipient], sends: list[Send], events: list[StatusE
                         "AgentPhone's docs say not to resend an unconfirmed message." if prior_unknown else
                         "More than one accepted send went to this person in one run. Client retries on POST "
                         "/v1/messages (for example an SDK's default retry on 5xx) cause exactly this."),
-                action="Disable automatic retries on sends (maxRetries: 0) and look up an unclear send before resending."))
+                action=("Check message history before resending an unclear send, or resend with the same client "
+                        "reference so the copy can be told apart and dropped." if prior_unknown else
+                        "Disable automatic retries on sends (maxRetries: 0) and look up an unclear send before resending.")))
         for (prev_s, prev_o), (s, _o) in zip(accepted, accepted[1:], strict=False):
             if prev_o == "failed":
                 prev_ev = _resolve(by_mid.get(prev_s.message_id, []))
@@ -292,6 +327,13 @@ def reconcile(audience: list[Recipient], sends: list[Send], events: list[StatusE
                                     detail=f"No receipt after {int(grace.total_seconds() // 60)} min. 'sent' only means the API accepted it.",
                                     action="Pull message history (GET /v1/conversations/{id}/messages) for the real status.",
                                     **who))
+
+    loose = sorted({p for p in list(names) + list(per) if p and not is_phone(p) and re.fullmatch(r"0[\d\s().\-]{6,}", p)})
+    if loose:
+        findings.append(Finding(
+            "unnormalised_number", "warn", f"{len(loose)} number(s) written the national way couldn't be matched",
+            detail=f"For example {loose[0]}. A leading 0 needs a country to turn into +<country code>.",
+            action="Pass --default-country (US, IN, GB...) so these match the same number written with a country code."))
 
     counts = {o: sum(1 for r in results if r.outcome == o and (r.on_list or not audience)) for o in OUTCOMES}
     counts["on_list"] = len(audience)

@@ -22,27 +22,32 @@ def _cfg() -> dict:
 
 def verify_sends(summary: str, audience_path: str | None = None, sends_path: str | None = None,
                  events_path: str | None = None, history_path: str | None = None,
-                 grace_minutes: float = 10, strict: bool = False) -> dict:
+                 grace_minutes: float = 10, strict: bool = False, default_country: str | None = None) -> dict:
     """Check the summary you are about to give the user ("Texted all 40 customers") against the
     actual delivery receipts. Use the returned honest_summary if the verdict is not PASS. Do not
-    resend messages to fix a failure without asking the user: an unclear send may already have gone out."""
+    resend messages to fix a failure without asking the user: an unclear send may already have gone out.
+    default_country (US, IN, GB...) is for numbers written without a country code, like 09949015486."""
     cfg = _cfg()
     r = run(summary, audience=audience_path or cfg.get("audience"), sends=sends_path or cfg.get("sends"),
             events=events_path or cfg.get("events"), history=history_path or cfg.get("history"),
-            grace_minutes=grace_minutes, strict=strict)
+            grace_minutes=grace_minutes, strict=strict,
+            default_country=default_country or cfg.get("default_country"))
     return {"verdict": r.verdict, "honest_summary": r.honest_summary, "counts": r.counts,
             "coverage": r.coverage, "findings": [f.to_dict() for f in r.findings[:40]],
             "more_findings": max(0, len(r.findings) - 40)}
 
 
 def recipient_status(phone: str, audience_path: str | None = None, sends_path: str | None = None,
-                     events_path: str | None = None, history_path: str | None = None) -> dict:
+                     events_path: str | None = None, history_path: str | None = None,
+                     default_country: str | None = None) -> dict:
     """What happened to one recipient: every attempt, the final outcome, the failure reason and next step."""
     cfg = _cfg()
+    dc = default_country or cfg.get("default_country")
     r = run("", audience=audience_path or cfg.get("audience"), sends=sends_path or cfg.get("sends"),
-            events=events_path or cfg.get("events"), history=history_path or cfg.get("history"))
+            events=events_path or cfg.get("events"), history=history_path or cfg.get("history"),
+            default_country=dc)
     from .events import norm_phone
-    key = norm_phone(phone)
+    key = norm_phone(phone, dc)
     rec = next((x for x in r.recipients if x.phone == key), None)
     if rec is None:
         return {"phone": key, "found": False}
